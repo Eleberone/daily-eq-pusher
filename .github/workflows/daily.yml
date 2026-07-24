@@ -2,8 +2,9 @@
 
 on:
   schedule:
-    # Beijing 8:00 = UTC 0:00
-    - cron: "0 0 * * *"
+    # Beijing 8:00 = UTC 0:00, but GitHub free-tier often delays 2-3h
+    # So we schedule at UTC 21:30 (Beijing 5:30) to land around 7:30-8:30
+    - cron: "30 21 * * *"
   workflow_dispatch:
 
 jobs:
