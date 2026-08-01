@@ -14,10 +14,17 @@ import time
 import logging
 import functools
 import requests
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote
 from openai import OpenAI
+
+# GitHub Actions runners default to UTC; China has no DST, so UTC+8 is always correct.
+_BEIJING_TZ = timezone(timedelta(hours=8))
+
+def now_beijing():
+    """Current local time in Asia/Shanghai, used for push dates and titles."""
+    return datetime.now(_BEIJING_TZ)
 
 # Load .env file if present
 _ENV_PATH = Path(__file__).parent / ".env"
@@ -120,7 +127,7 @@ def fetch_weibo_hot():
     items = []
     # Try free aggregation API first (no cookie needed, more reliable)
     try:
-        resp = requests.get("http://api.guiguiya.com/api/hotlist?type=weibo", timeout=15)
+        resp = requests.get("https://api.guiguiya.com/api/hotlist?type=weibo", timeout=15)
         resp.raise_for_status()
         data = _parse_guiguiya_response(resp.text)
         if data.get("success") and data.get("data"):
@@ -170,7 +177,7 @@ def fetch_zhihu_hot():
     items = []
     # Try guiguiya aggregation API first
     try:
-        resp = requests.get("http://api.guiguiya.com/api/hotlist?type=zhihu", timeout=15)
+        resp = requests.get("https://api.guiguiya.com/api/hotlist?type=zhihu", timeout=15)
         resp.raise_for_status()
         data = _parse_guiguiya_response(resp.text)
         if data.get("success") and data.get("data"):
@@ -231,7 +238,7 @@ def fetch_baidu_hot():
     items = []
     # Try guiguiya aggregation API first (richer data with descriptions)
     try:
-        resp = requests.get("http://api.guiguiya.com/api/hotlist?type=baidu", timeout=15)
+        resp = requests.get("https://api.guiguiya.com/api/hotlist?type=baidu", timeout=15)
         resp.raise_for_status()
         data = _parse_guiguiya_response(resp.text)
         if data.get("success") and data.get("data"):
@@ -278,8 +285,31 @@ def fetch_baidu_hot():
 # ============================================================
 @retry_on_failure(max_attempts=3, base_delay=2)
 def fetch_douyin_hot():
-    """Fetch Douyin hot search via the public API endpoint."""
+    """Fetch Douyin hot search: guiguiya aggregation API first, direct API as fallback."""
     items = []
+    # Try guiguiya aggregation API first (more stable, no signature required)
+    try:
+        resp = requests.get("https://api.guiguiya.com/api/hotlist?type=douyin", timeout=15)
+        resp.raise_for_status()
+        data = _parse_guiguiya_response(resp.text)
+        if data.get("success") and data.get("data"):
+            for entry in data["data"][:50]:
+                title = entry.get("title", "").strip()
+                if title:
+                    items.append({
+                        "title": title,
+                        "link": entry.get("url") or entry.get("mobilUrl") or f"https://www.douyin.com/search/{quote(title)}",
+                        "summary": entry.get("hot", ""),
+                        "source": "douyin",
+                    })
+            logger.info("  douyin (guiguiya) -> %d", len(items))
+            return items
+        else:
+            logger.warning("  douyin guiguiya returned empty data, trying direct API...")
+    except Exception as e:
+        logger.warning("  douyin guiguiya failed: %s, trying direct API...", e)
+
+    # Fallback: direct Douyin API
     try:
         resp = requests.get(
             "https://www.douyin.com/aweme/v1/web/hot/search/list/",
@@ -300,9 +330,9 @@ def fetch_douyin_hot():
                     "summary": entry.get("label_name", ""),
                     "source": "douyin",
                 })
-        logger.info("  douyin -> %d", len(items))
+        logger.info("  douyin (direct) -> %d", len(items))
     except Exception as e:
-        logger.warning("  douyin failed: %s", e)
+        logger.warning("  douyin direct also failed: %s", e)
     return items
 
 
@@ -387,7 +417,7 @@ def filter_with_deepseek(items):
         if item.get("summary"):
             content_text += f"    summary: {item['summary'][:150]}\n"
 
-    today = datetime.now().strftime("%Y-%m-%d")
+    today = now_beijing().strftime("%Y-%m-%d")
 
     system_prompt = (
         "You are a senior editor specialized in relationships, communication skills, "
@@ -499,7 +529,7 @@ Below is a collection of trending content from Chinese social media. Complete th
 # 8. Fallback
 # ============================================================
 def build_fallback(items):
-    today = datetime.now().strftime("%Y-%m-%d")
+    today = now_beijing().strftime("%Y-%m-%d")
     lines = [
         f"<h2>📰 EQ Daily | {today}</h2>",
         '<p style="color:#e67e22;"><b>⚠️ AI 暂时不可用，以下是基于关键字匹配的精选内容</b></p>',
@@ -507,23 +537,41 @@ def build_fallback(items):
 
     categories = {
         "💬 沟通技巧": {
-            "keywords": ["speak", "talk", "conversation", "reply", "respond", "say", "word", "how to"],
+            "keywords": [
+                "沟通", "说话", "聊天", "回复", "回应", "表达", "道歉", "赞美", "夸",
+                "高情商", "嘴甜", "话术", "朋友圈", "文案",
+                "speak", "talk", "conversation", "reply", "respond", "say", "word", "how to",
+            ],
             "emoji": "💬",
         },
         "❤️ 情感关系": {
-            "keywords": ["love", "date", "crush", "relationship", "breakup", "marriage", "couple"],
+            "keywords": [
+                "恋爱", "约会", "表白", "分手", "复合", "婚姻", "情侣", "相亲",
+                "脱单", "单身", "男朋友", "女朋友", "异地恋", "夫妻",
+                "love", "date", "crush", "relationship", "breakup", "marriage", "couple",
+            ],
             "emoji": "❤️",
         },
         "😄 幽默段子": {
-            "keywords": ["funny", "joke", "comedy", "laugh", "humor", "fun"],
+            "keywords": [
+                "段子", "笑话", "搞笑", "幽默", "梗", "神回复", "沙雕", "谐音", "趣闻",
+                "funny", "joke", "comedy", "laugh", "humor", "fun",
+            ],
             "emoji": "😄",
         },
         "🧠 情商提升": {
-            "keywords": ["EQ", "emotion", "empathy", "social", "psychology", "mind"],
+            "keywords": [
+                "情商", "情绪", "心理", "共情", "同理心", "职场", "社交", "压力",
+                "焦虑", "情绪管理",
+                "EQ", "emotion", "empathy", "social", "psychology", "mind",
+            ],
             "emoji": "🧠",
         },
         "🎉 社交火花": {
-            "keywords": ["party", "friend", "icebreaker", "networking", "social", "chat"],
+            "keywords": [
+                "聚会", "社交", "朋友", "破冰", "交友", "人脉", "饭局", "酒局", "话题",
+                "party", "friend", "icebreaker", "networking", "social", "chat",
+            ],
             "emoji": "🎉",
         },
     }
@@ -570,24 +618,33 @@ def build_fallback(items):
 # ============================================================
 @retry_on_failure(max_attempts=3, base_delay=2)
 def push_to_wechat(content):
-    title = f"EQ Daily | {datetime.now().strftime('%m/%d')}"
-    resp = requests.post(
-        "https://www.pushplus.plus/send",
-        json={
-            "token": os.environ["PUSHPLUS_TOKEN"],
-            "title": title,
-            "content": content,
-            "template": "html",
-        },
-        timeout=15,
-    )
-    result = resp.json()
-    if result.get("code") == 200:
-        logger.info("  Push success!")
-        return True
-    else:
-        logger.error("  Push failed: %s", result.get("msg", resp.text))
-        return False
+    tokens = get_push_tokens()
+    if not tokens:
+        raise RuntimeError("PUSHPLUS_TOKEN is empty")
+    title = f"EQ Daily | {now_beijing().strftime('%m/%d')}"
+    failures = []
+    for idx, token in enumerate(tokens, 1):
+        try:
+            resp = requests.post(
+                "https://www.pushplus.plus/send",
+                json={
+                    "token": token,
+                    "title": title,
+                    "content": content,
+                    "template": "html",
+                },
+                timeout=15,
+            )
+            result = resp.json()
+            if result.get("code") == 200:
+                logger.info("  Push success (%d/%d)", idx, len(tokens))
+            else:
+                failures.append(result.get("msg", resp.text))
+        except Exception as e:
+            failures.append(str(e))
+    if failures:
+        raise RuntimeError("push failed: " + " | ".join(failures))
+    return True
 
 
 # ============================================================
@@ -595,7 +652,7 @@ def push_to_wechat(content):
 # ============================================================
 def main():
     logger.info("=" * 50)
-    logger.info("EQ Daily Pusher | %s", datetime.now().strftime("%Y-%m-%d %H:%M"))
+    logger.info("EQ Daily Pusher | %s", now_beijing().strftime("%Y-%m-%d %H:%M"))
     logger.info("=" * 50)
 
     validate_env()

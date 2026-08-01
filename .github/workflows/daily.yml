@@ -26,4 +26,6 @@ jobs:
         env:
           PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          ZHIHU_COOKIE: ${{ secrets.ZHIHU_COOKIE }}
+          WEIBO_COOKIE: ${{ secrets.WEIBO_COOKIE }}
         run: python eq_pusher.py
