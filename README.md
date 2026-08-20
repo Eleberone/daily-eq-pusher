@@ -1,4 +1,4 @@
-﻿# Daily EQ Pusher
+# Daily EQ Pusher
 
 每日情商速递 - 自动抓取微博热搜、知乎热榜、百度热榜、抖音热点、小红书热门内容，通过 DeepSeek 筛选出与沟通技巧、情感关系、幽默段子、情商提升相关的内容，推送到微信。
 
@@ -17,7 +17,7 @@
 2. 在 Settings → Secrets 中添加：
    - `PUSHPLUS_TOKEN`：PushPlus 推送 token
    - `DEEPSEEK_API_KEY`：DeepSeek API key
-3. GitHub Actions 每天北京时间 8:00 自动运行，也支持手动触发
+3. GitHub Actions 每天北京时间 7:00 自动运行，也支持手动触发
 
 ## 本地运行
 

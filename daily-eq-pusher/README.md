@@ -1,4 +1,4 @@
-﻿# Daily EQ Pusher
+# Daily EQ Pusher
 
 每日情商速递 - 自动抓取微博热搜、知乎热榜、百度热榜、抖音热点、小红书热门内容，通过 DeepSeek 筛选出与沟通技巧、情感关系、幽默段子、情商提升相关的内容，推送到微信。
 
@@ -32,7 +32,7 @@
    - `DEEPSEEK_API_KEY`：DeepSeek API key
 3. （可选）`WEIBO_COOKIE`：微博登录 Cookie，聚合 API 不可用时的降级方案
 4. （可选）`ZHIHU_COOKIE`：知乎登录 Cookie（含 `z_c0`），用于知乎热榜抓取
-5. GitHub Actions 每天北京时间 ~8:00 自动运行，也支持手动触发
+5. GitHub Actions 每天北京时间 ~7:00 自动运行，也支持手动触发
 
 ## 本地运行
 
